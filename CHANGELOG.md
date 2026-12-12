@@ -157,3 +157,42 @@
   - _Tests:_ reducer unit tests use explicit, deterministic numeric tokens (including the token-map invariant and cleanup); integration tests assert observable behavior, not token values.
 - **Concepts explained:** Reducers must be pure and may be called more than once, so identity that must survive replay belongs in action payloads, not in objects the reducer creates; generating values in event handlers and effects keeps reducers deterministic; deciding in the reducer from current state avoids acting on stale props in a handler.
 - **TODO:** _Implementation-level:_ exact token field names and effect dependency lists.
+
+## 2026-12-12 — Domain types
+
+- **Did:** Added the domain and state types in `src/types/`. No runtime code and no action types:
+  - `weather.ts`: `Units`, `Status`, `Weather`, `GeoLocation`, `SavedLocation` (extends `GeoLocation`), and `PersistedLocation` (a `Pick` of `id`/`name`/`latitude`/`longitude`/`units`).
+  - `search.ts`: `SearchParams`, `SearchSnapshot`, and the `SearchState` discriminated union.
+  - `savedLocations.ts`: `SavedLocationsState` (`locations` plus a `requests: Partial<Record<string, RequestId>>` token map).
+  - `api.ts`: `GeocodeParams`, `ForecastParams`.
+  - `request.ts`: `RequestId`.
+    `pnpm build`, `pnpm lint` and `pnpm format` pass.
+- **Options considered:** Names and layout were reviewed against `docs/TASK.md` (the fixed `SavedLocation` shape) and the agreed architecture (search lifecycle, request identity, persistence). Points raised in review:
+  - a spec mismatch (`temperatureC`);
+  - a name that collides with the DOM lib's global `Location` type;
+  - where each type lives;
+  - the order of the union members;
+  - `error` vs `message`;
+  - `readonly`;
+  - `SearchSnapshot` vs `SavedLocation`.
+- **Decision & justification:**
+  - _Naming refinements (no change to the lifecycle):_ `WeatherData`→`Weather`, `LocationCandidate`→`GeoLocation` (also the base of `SavedLocation`), `RequestToken`→`RequestId`, `SearchQuery`→`SearchParams`, `SearchResult`→`SearchSnapshot`; also the fields and phase: `geocoding`→`geocode`, `candidates`→`locations`, `result`→`snapshot`.
+  - _Spec compliance:_ the student renamed `temperatureC` back to `tempC`, because the required `SavedLocation` structure must match the task specification exactly.
+  - _`GeoLocation`:_ "to avoid collisions with the global DOM `Location` type and to describe the geographical domain entity more explicitly."
+  - _Organization:_ types are grouped by responsibility. Shared domain entities are in `weather.ts`, and feature-specific state types are in their own files, "without mixing domain models with state management details."
+  - _Union order:_ members follow the search lifecycle for readability. The order doesn't affect narrowing or transitions.
+  - _`error` field:_ named for consistency with `SavedLocation.error`. Both hold a human-readable message.
+  - _No `readonly`:_ "to keep the types simple." The student accepts losing compile-time protection against mutation. Immutability will be enforced by pure reducers, code review, and tests that check the original state is unchanged and structural sharing is kept.
+  - _`SearchSnapshot` separate from `SavedLocation`:_ a snapshot is a completed successful search, so `weather` is required. A saved location has its own lifecycle and may have no weather (for example after restore). Separate types make the guarantees explicit and avoid needless checks.
+  - _Persistence:_ `PersistedLocation` limits the persisted fields at the type level only. `Pick` removes nothing at runtime, so serialization will still copy only those fields explicitly, as agreed.
+- **Concepts explained:**
+  - Discriminated unions: two `loading` members told apart by a second literal (`phase`).
+  - Type narrowing through the `status` and `phase` discriminants.
+  - Exhaustiveness checking with `never` (covered in theory; implementation deferred to the reducer stage).
+  - Interface inheritance through `extends GeoLocation` to reuse shared domain fields.
+  - Types as invariants: `requestId` appears only on loading members.
+  - `Partial<Record<…>>` makes lookups return `T | undefined`.
+  - Lib-global name shadowing (DOM `Location`).
+  - `Pick` is erased at compile time and has no effect at runtime.
+  - `import type` under `verbatimModuleSyntax`.
+- **TODO:** Field names for the search token (`requestId`) and the saved-locations token map (`requests`) are now fixed. Effect dependency lists remain open until the effects are implemented. Next step: reducers with tests.
